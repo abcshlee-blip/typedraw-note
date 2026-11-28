@@ -3121,13 +3121,77 @@
          · 한 제스처에 여러 칸을 몰아넣지 않고 한 번에 1칸씩(최대 GUARD_DEPTH칸) 채운다.
          · 뒤로가기로 한 칸 빠지면, popstate 안에서는 다시 쌓지 않고(그러면 건너뛸 기록이 된다)
            다음 제스처에서 그만큼 다시 채운다.
-       이렇게 하면 뒤로가기는 언제나 '사용자가 만든 기록'만 지나므로 앱이 갑자기 닫히지 않는다. */
+       이렇게 하면 뒤로가기는 언제나 '사용자가 만든 기록'만 지나므로 앱이 갑자기 닫히지 않는다.
+     ★ v19: 기록을 쌓지 않는 '닫기 요청(CloseWatcher)' 방식 ★
+       기록을 한 칸이라도 쌓으면 그 순간 히스토리가 2칸 이상이 되고, 크로미움은
+       '히스토리가 한 칸뿐인 창'에서만 window.close()를 허용한다. 그래서 안드로이드 설치 앱
+       (홈 화면 앱)에서는 [종료]를 눌러도 창이 닫히지 않고, 프로그램으로 뒤로가기를 더 밀 수도
+       없어 기기 뒤로가기를 한 번 더 눌러야 닫혔다.
+       CloseWatcher(크롬 126·삼성 인터넷 최신)를 쓰면 뒤로가기가 '닫기 요청'으로 들어와
+       기록을 하나도 쌓지 않고 확인창을 띄울 수 있다 → 기록이 1칸 그대로라 [종료]에서
+       window.close()가 허용되고, 홈 화면 앱도 한 번에 닫힌다.
+       CloseWatcher가 없는 브라우저에서만 위의 히스토리 기록 방식을 그대로 쓴다. */
   var GUARD_DEPTH = 3;                 // 뒤로가기 한 번에 물러날 수 있는 여유 칸 수
   var GUARD_GAP = 350;                 // 한 제스처(pointerup→touchend→click)에서 1칸만 채우는 최소 간격(ms)
-  var nav = { depth: 0, leaving: false, leaveHops: 0, exitTimer: null, exitOpen: false, pendingUpdate: null };
+  var nav = { depth: 0, leaving: false, leaveHops: 0, exitTimer: null, exitOpen: false, pendingUpdate: null, settling: false };
   var lastArmAt = 0;
   var activePromptCancel = null;   // 열려 있는 이름 입력창을 뒤로가기로 닫을 때
   var activeConfirmCancel = null;  // 열려 있는 확인 대화상자를 뒤로가기로 닫을 때
+
+  /* ── v19: 닫기 요청(CloseWatcher) 방식 ── */
+  var CloseWatcherCtor = (typeof window.CloseWatcher === 'function') ? window.CloseWatcher : null;
+  // 손으로 쓰는 기기(폰·태블릿)에서만 닫기 요청 방식을 쓴다.
+  // · 마우스를 쓰는 PC에서는 예전처럼 뒤로가기를 히스토리 가드로 잡아 확인창을 띄운다
+  //   (PC에서는 window.close()가 어차피 막혀 있어 기록을 쌓아도 손해가 없다)
+  function isTouchDevice() {
+    try {
+      if (navigator.maxTouchPoints > 0) return true;
+      if (window.matchMedia && window.matchMedia('(hover: none)').matches) return true;
+    } catch (e) {}
+    return false;
+  }
+  var closeMode = !!CloseWatcherCtor && isTouchDevice() && history.length <= 1;
+  //  ↑ 기록이 1칸인 창(홈 화면 앱을 열었을 때, 빈 탭)에서만 닫기 요청 방식을 쓴다.
+  //    기록이 이미 2칸 이상이면 window.close()가 어차피 막히므로,
+  //    예전처럼 히스토리 가드로 뒤로가기를 안전하게 잡는 쪽이 낫다.
+  var cw = null;                        // 지금 살아 있는 닫기 요청 감시자
+  var lastEscAt = 0;                    // Esc로 들어온 닫기 요청을 뒤로가기와 구분하려고
+
+  // 뒤로가기를 받을 감시자를 하나 세워 둔다(항상 최대 1개)
+  function armWatcher() {
+    if (!closeMode || cw || nav.leaving) return;
+    var w;
+    try { w = new CloseWatcherCtor(); } catch (e) { return; }
+    w.addEventListener('close', function () {
+      if (cw === w) cw = null;
+      onBackRequest();
+    });
+    cw = w;
+  }
+
+  function disarmWatcher() {
+    var w = cw;
+    cw = null;
+    if (!w) return;
+    try { w.destroy(); } catch (e) {}
+  }
+
+  // 기기의 뒤로가기 버튼·제스처(또는 Esc)가 닫기 요청으로 들어왔다
+  function onBackRequest() {
+    if (nav.leaving) return;
+    // Esc는 예전처럼 '열린 것만 닫기' — 쓰던 화면(노트·종료 확인)을 건드리지 않는다
+    if ((Date.now() - lastEscAt) < 300 && !nav.exitOpen) {
+      closeTopOverlay();
+      armWatcher();
+      return;
+    }
+    var wasExit = nav.exitOpen;
+    handleBack();
+    // 확인창이 열려 있을 때 뒤로가기를 누르면 '계속 쓰기'로 보고,
+    // 다음 뒤로가기는 막지 않는다(앱에 갇히지 않게 기기 몫으로 넘긴다)
+    if (wasExit) { disarmWatcher(); return; }
+    armWatcher();
+  }
 
   // 지금이 '사용자 입력이 인정되는 순간'인지 — 모바일 크로미움은 pointerdown 때는 false다.
   // navigator.userActivation이 없는 브라우저에서는 제스처 리스너 안에서 부르는 것으로 인정한다.
@@ -3142,6 +3206,8 @@
   // (그 밖에서 부르면 브라우저가 '건너뛸 기록'으로 표시해 오히려 앱이 바로 닫힌다)
   function armGuard() {
     if (nav.leaving) return;
+    if (nav.exitOpen) return;              // 종료 확인 중에는 쌓을 필요 없음([종료] 한 번에 나가야 함)
+    if (closeMode) { armWatcher(); return; }   // v19: 기록 대신 닫기 요청 감시자만 세운다
     if (nav.depth >= GUARD_DEPTH) return;
     if (!hasUserActivation()) return;
     var now = Date.now();
@@ -3168,34 +3234,64 @@
     $('#exitModal').hidden = true;
   }
 
-  // [종료] — 쌓아 둔 가짜 기록을 모두 지나 실제로 앱 밖으로 나간다
-  // (설치 앱이면 창을 닫는 것이 가장 확실하고, 막히면 기록을 물러나 빠져나간다)
+  // [종료] — 한 번에 앱 밖으로 나간다
+  //   1) 홈 화면 앱·스크립트로 연 창은 히스토리가 1칸이면 window.close()가 허용된다
+  //      (v19는 기록을 쌓지 않으므로 여기서 바로 닫힌다)
+  //   2) 닫히지 않으면 뒤에 있는 화면으로 물러난다(이전 페이지가 있던 경우)
+  //   3) 둘 다 막히는 브라우저에서만 안내 화면을 띄운다
   function quitApp() {
+    hideExitHelp();
     closeExitConfirm();
     flushSave();
     nav.leaving = true;
     nav.leaveHops = 0;
-    try { window.close(); } catch (e) {}   // 탭·보통 창에서는 막히므로 아래로 넘어간다
-    setTimeout(function () { stepOut(); }, 250);
+    clearTimeout(nav.exitTimer);
+    disarmWatcher();                     // 종료 중에는 뒤로가기를 우리가 가로채지 않는다
+    try { window.close(); } catch (e) {}   // 닫히면 아래 타이머는 돌지 않는다
+    setTimeout(function () {
+      if (!nav.leaving) return;
+      stepOut();
+    }, 220);
   }
 
-  // 가짜 기록을 한 칸씩 물러난다. 남은 기록이 없으면 문서가 빠져나가면서 페이지가 닫힌다.
+  // 남은 기록을 한 칸씩 물러난다. 더 물러날 곳이 없으면 안내 화면으로 넘긴다.
   // (history.back/go는 브라우저 UI가 아니라서 위의 '건너뛰기' 규칙에 걸리지 않는다)
   function stepOut() {
-    if (nav.leaveHops++ >= 8) {   // 안전장치: 끝없이 물러나지 않게
-      nav.leaving = false;
-      nav.depth = 0;
-      return;
-    }
+    if (!nav.leaving) return;
+    if (nav.leaveHops++ >= (closeMode ? 1 : 8)) { finishExit(); return; }   // 안전장치
     try { history.go(-1); } catch (e) {}
-    // 더 물러날 기록이 없으면(설치 앱의 첫 화면) popstate가 오지 않는다 → 안내만 남긴다
     clearTimeout(nav.exitTimer);
     nav.exitTimer = setTimeout(function () {
       if (!nav.leaving) return;
-      nav.leaving = false;
+      finishExit();
+    }, 520);
+  }
+
+  // 물러날 곳이 없었다 → 안내 화면. 이 화면에서는 감시자를 비워 두어
+  // 기기 뒤로가기가 그대로 앱을 닫는다(가드가 발목을 잡지 않는다).
+  function finishExit() {
+    nav.leaving = false;
+    disarmWatcher();
+    if (!closeMode && nav.depth > 0) {
+      // 남은 가짜 기록을 첫 화면까지 되돌려 둔다 → 다음 뒤로가기는 기기가 앱을 닫는다
+      var d = nav.depth;
       nav.depth = 0;
-      toast('앱의 첫 화면이라 더 나갈 곳이 없어요. 뒤로가기를 한 번 더 누르면 앱이 닫힙니다');
-    }, 500);
+      nav.settling = true;
+      try { history.go(-d); } catch (e) { nav.settling = false; }
+      setTimeout(function () { nav.settling = false; }, 700);
+    }
+    showExitHelp();
+  }
+
+  function showExitHelp() {
+    var el = $('#exitHelp');
+    if (!el) { toast('앱의 첫 화면이라 더 나갈 곳이 없어요. 뒤로가기를 한 번 더 누르면 앱이 닫힙니다'); return; }
+    el.hidden = false;
+  }
+
+  function hideExitHelp() {
+    var el = $('#exitHelp');
+    if (el) el.hidden = true;
   }
 
   // 뒤로가기 한 번에 닫을 것이 있으면 닫는다
@@ -3230,14 +3326,22 @@
   function initBackGuard() {
     try { history.replaceState({ typedraw: 'base' }, ''); } catch (e) {}
     // 로드 때는 기록을 쌓지 않는다(위 주석 참고). 첫 제스처에서 armGuard()가 채운다.
+    armWatcher();   // v19: 기록 대신 닫기 요청 감시자를 세워 둔다
 
     window.addEventListener('popstate', function () {
+      if (closeMode) return;                    // v19: 뒤로가기는 닫기 요청으로 받는다
+      if (nav.settling) { nav.settling = false; return; }   // 종료 후 기록 정리 중
       if (nav.leaving) { stepOut(); return; }   // [종료] 확정 — 남은 기록을 계속 물러난다
       if (nav.depth > 0) nav.depth--;           // 방금 여유 기록 한 칸이 빠졌다
       handleBack();
       // 여기서 다시 쌓지 않는다: 뒤로/앞으로 이동 직후에 쌓은 기록은 '건너뛸 기록'이 되어
       // 정작 다음 뒤로가기에서 앱이 닫힌다. 다음 제스처에서 armGuard()가 다시 채운다.
     });
+
+    // Esc로 들어온 닫기 요청을 뒤로가기와 구분한다
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') lastEscAt = Date.now();
+    }, true);
 
     // 사용자 제스처가 들어올 때마다 여유 기록을 확인하고 모자라면 1칸 채운다.
     // User Activation이 붙는 끝 시점(pointerup·touchend·click·keydown)에서만 쌓는다.
@@ -3254,7 +3358,10 @@
       nav.leaving = false;
       nav.leaveHops = 0;
       nav.depth = 0;
+      nav.settling = false;
+      hideExitHelp();
       closeExitConfirm();
+      armWatcher();
     });
   }
 
@@ -3271,7 +3378,18 @@
       if (e.target === $('#exitModal')) closeExitConfirm();   // 바깥을 누르면 계속 쓰기
     });
     document.addEventListener('keydown', function (e) {
+      // v19: CloseWatcher가 있으면 Esc도 '닫기 요청'으로 들어와 onBackRequest가 처리한다
+      if (closeMode) return;
       if (e.key === 'Escape' && nav.exitOpen) { e.preventDefault(); closeExitConfirm(); }
+    });
+
+    // 종료 안내 화면(브라우저가 창 닫기를 막은 경우)
+    var helpRetry = $('#exitHelpRetry');
+    if (helpRetry) helpRetry.addEventListener('click', function () { quitApp(); });
+    var helpBack = $('#exitHelpBack');
+    if (helpBack) helpBack.addEventListener('click', function () {
+      hideExitHelp();
+      armWatcher();
     });
 
     $('#noteTitle').addEventListener('click', function () {
@@ -3546,7 +3664,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '18';
+  var APP_VERSION = '19';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
