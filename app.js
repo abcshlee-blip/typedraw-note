@@ -3137,7 +3137,14 @@
        '종료 안내'(#exitHelp)를 띄워 기기 뒤로가기 한 번으로 닫히게 한다. */
   var GUARD_DEPTH = 3;                 // 뒤로가기 한 번에 물러날 수 있는 여유 칸 수
   var GUARD_GAP = 350;                 // 한 제스처(pointerup→touchend→click)에서 1칸만 채우는 최소 간격(ms)
-  var nav = { depth: 0, leaving: false, leaveHops: 0, exitTimer: null, exitOpen: false, pendingUpdate: null, settling: false };
+  var nav = {
+    depth: 0, leaving: false, leaveHops: 0, exitTimer: null, exitOpen: false,
+    pendingUpdate: null, settling: false,
+    helpOpen: false,          // '종료 안내'(#exitHelp)가 떠 있는 동안
+    settleDone: null,         // 첫 화면까지 물러나는 중, 끝나면 부를 함수
+    settleSteps: 0,           // 물러난 칸 수(안전장치)
+    settleTimer: null
+  };
   var lastArmAt = 0;
   var activePromptCancel = null;   // 열려 있는 이름 입력창을 뒤로가기로 닫을 때
   var activeConfirmCancel = null;  // 열려 있는 확인 대화상자를 뒤로가기로 닫을 때
@@ -3155,6 +3162,12 @@
   // (그 밖에서 부르면 브라우저가 '건너뛸 기록'으로 표시해 오히려 앱이 바로 닫힌다)
   function armGuard(force) {
     if (nav.leaving) return;
+    // ★ v21: 종료 안내가 떠 있는 동안에는 절대 채우지 않는다.
+    //   안내 화면의 뒤로가기는 '앱을 닫는' 동작이어야 하는데, 여기서 기록을 채우면
+    //   뒤로가기가 안내 화면을 다시 열 뿐 앱이 닫히지 않아 '닫아도 계속 반복'이 된다(사용자 보고).
+    if (nav.helpOpen) return;
+    // 첫 화면까지 물러나는 중에도 채우지 않는다(물러나는 길에 기록이 다시 쌓이면 첫 화면에 못 선다)
+    if (nav.settling) return;
     // 종료 확인 중에는 제스처로는 쌓지 않는다(모달 버튼 클릭이 여유 기록을 늘리지 않게).
     // 뒤로가기(popstate)로 부를 때는 force로 쌓는다 — 그래야 모달을 열고 닫으며
     // 뒤로가기를 여러 번 눌러도 가드가 바닥나 앱이 곧장 닫히지 않는다.
@@ -3219,28 +3232,62 @@
     }, 300);
   }
 
-  // 물러날 곳이 없었다 → 안내 화면. 이 화면에서는 가드를 비워 두어
-  // 기기 뒤로가기가 그대로 앱을 닫는다(가드가 발목을 잡지 않는다).
+  // 지금 기록이 몇 번째 여유 기록 위에 있는지 — 내비게이션 카운터(nav.depth)가 아니라
+  // history.state에서 직접 읽는다(뒤로가기를 여러 번 오가도 어긋나지 않게, v21)
+  function guardDepthNow() {
+    try {
+      var s = history.state;
+      if (s && typeof s.d === 'number' && s.typedraw === 'guard') return s.d;
+    } catch (e) {}
+    return 0;
+  }
+
+  // 남은 기록을 한 칸씩 물러나 '첫 화면'(state.typedraw === 'base')에 선다.
+  // 그 자리에서는 여유 기록이 없으므로 기기 뒤로가기가 그대로 앱을 닫는다.
+  function settleToBase(done) {
+    nav.settleDone = done;
+    nav.settleSteps = 0;
+    settleStep();
+  }
+
+  function settleStep() {
+    var done = nav.settleDone;
+    var guardLeft = guardDepthNow() > 0;
+    if (!guardLeft || nav.settleSteps >= 8) {           // 첫 화면에 섰거나 안전장치
+      nav.settleDone = null;
+      nav.depth = guardDepthNow();
+      nav.settling = false;
+      clearTimeout(nav.settleTimer);
+      if (done) done();
+      return;
+    }
+    nav.settleSteps++;
+    nav.depth = Math.max(0, guardDepthNow() - 1);
+    try { history.back(); } catch (e) {}
+    // popstate가 오면 그 안에서 다음 칸으로 이어 가고, 오지 않는 브라우저를 위해 시한을 둔다
+    clearTimeout(nav.settleTimer);
+    nav.settleTimer = setTimeout(settleStep, 260);
+  }
+
+  // [종료] 뒤: 물러날 곳이 없었다 → 첫 화면까지 정리한 뒤 안내 화면.
+  // 이 화면에서는 가드를 비워 두어 기기 뒤로가기가 그대로 앱을 닫는다(가드가 발목을 잡지 않는다).
   function finishExit() {
     nav.leaving = false;
-    if (nav.depth > 0) {
-      // 남은 가짜 기록을 첫 화면까지 되돌려 둔다 → 다음 뒤로가기는 기기가 앱을 닫는다
-      var d = nav.depth;
-      nav.depth = 0;
-      nav.settling = true;
-      try { history.go(-d); } catch (e) { nav.settling = false; }
-      setTimeout(function () { nav.settling = false; }, 700);
-    }
-    showExitHelp();
+    nav.leaveHops = 0;
+    clearTimeout(nav.exitTimer);
+    nav.settling = true;
+    settleToBase(function () { showExitHelp(); });
   }
 
   function showExitHelp() {
     var el = $('#exitHelp');
     if (!el) { toast('앱의 첫 화면이라 더 나갈 곳이 없어요. 뒤로가기를 한 번 더 누르면 앱이 닫힙니다'); return; }
+    nav.helpOpen = true;
     el.hidden = false;
   }
 
   function hideExitHelp() {
+    nav.helpOpen = false;
     var el = $('#exitHelp');
     if (el) el.hidden = true;
   }
@@ -3279,9 +3326,17 @@
     // 로드 때는 기록을 쌓지 않는다(위 주석 참고). 첫 제스처에서 armGuard()가 채운다.
 
     window.addEventListener('popstate', function () {
-      if (nav.settling) { nav.settling = false; return; }   // 종료 후 기록 정리 중
+      // 종료 뒤 첫 화면까지 물러나는 중 — 다음 칸으로 이어 간다(여기서는 아무것도 채우지 않는다)
+      if (nav.settling) { settleStep(); return; }
+      // ★ v21: 종료 안내가 떠 있는 동안의 뒤로가기는 '앱을 닫는' 동작이어야 한다.
+      //   종료 확인을 다시 띄우거나 가드를 다시 채우면 '닫아도 반복'이 된다(사용자 보고).
+      //   여유 기록이 아직 남아 있으면 마저 물러나고(첫 화면에 서고), 없으면 브라우저가 앱을 닫는다.
+      if (nav.helpOpen) {
+        if (guardDepthNow() > 0) { nav.settling = true; settleToBase(function () { showExitHelp(); }); }
+        return;
+      }
       if (nav.leaving) { stepOut(); return; }   // [종료] 확정 — 남은 기록을 계속 물러난다
-      if (nav.depth > 0) nav.depth--;           // 방금 여유 기록 한 칸이 빠졌다
+      nav.depth = Math.max(0, guardDepthNow() - 1);   // 방금 여유 기록 한 칸이 빠졌다
       handleBack();
       // ★ v20: 방금 쓴 여유 기록을 그 자리에서 다시 채운다.
       //   뒤로가기 자체가 사용자 제스처라 활성화가 살아 있는 브라우저(크로미움 실측: popstate 안에서
@@ -3305,8 +3360,10 @@
       if (!e.persisted) return;
       nav.leaving = false;
       nav.leaveHops = 0;
-      nav.depth = 0;
+      nav.depth = guardDepthNow();
       nav.settling = false;
+      nav.settleDone = null;
+      clearTimeout(nav.settleTimer);
       hideExitHelp();
       closeExitConfirm();
     });
@@ -3329,15 +3386,15 @@
     });
 
     // 종료 안내 화면(브라우저가 창 닫기를 막은 경우)
-    var helpRetry = $('#exitHelpRetry');
-    if (helpRetry) helpRetry.addEventListener('click', function () { quitApp(); });
+    // ★ v21: [다시 닫기] 버튼은 없앴다 — 막힌 브라우저에서 누르면 '또 안내만 뜨는' 반복이 됐다.
+    //   안내에는 [계속 쓰기] 하나만 두고, 닫기는 기기 뒤로가기 한 번으로 한다.
     var helpBack = $('#exitHelpBack');
     if (helpBack) helpBack.addEventListener('click', function () {
       hideExitHelp();
       nav.leaving = false;
       nav.leaveHops = 0;
-      nav.depth = 0;              // 지금은 첫 화면(기록 1칸)에 서 있다
-      armGuard();                 // 이 클릭의 사용자 활성화로 여유 기록을 다시 채운다
+      nav.depth = guardDepthNow();   // 지금 선 자리(첫 화면이면 0)
+      armGuard();                    // 이 클릭의 사용자 활성화로 여유 기록을 다시 채운다
     });
 
     $('#noteTitle').addEventListener('click', function () {
@@ -3612,7 +3669,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '20';
+  var APP_VERSION = '21';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
