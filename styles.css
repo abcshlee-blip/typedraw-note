@@ -532,9 +532,8 @@ body {
    모두 종이(캔버스)로 넘어가 클릭도, 키보드 입력도 되지 않았다. */
 .spread.drawing .obj-check { pointer-events: auto; }
 .spread.drawing .obj-check .handle-bar { display: none; }   /* 필기 도구일 때는 위 버튼줄을 숨겨 필기를 막지 않게 */
-/* 단, 체크리스트를 눌러 고른 상태(.selected)에서는 필기 도구여도 위 버튼줄(⠿ 이동·× 삭제)을 띄운다(v24).
-   상자 안을 누르면 고른 상태가 되고, × 를 누르면 상자 전체가 지워진다. 종이 빈 곳을 누르면 선택이 풀리며 다시 숨는다. */
-.spread.drawing .obj-check.selected .handle-bar { display: flex; pointer-events: auto; }
+/* 필기 도구에서는 왼쪽 클릭으로 위 버튼줄이 뜨지 않는다(v25 지시).
+   대신 마우스 오른쪽 버튼으로 커서 자리에 뜨는 [삭제] 메뉴(#chkMenu)로 지운다. */
 .spread.drawing .obj-check .item, .spread.drawing .obj-check .chk-head { user-select: text; -webkit-user-select: text; }
 
 .page .folio {
@@ -1026,6 +1025,11 @@ body {
 .img-menu button { padding: 10px 12px; gap: 9px; }
 .img-menu .ico { width: 19px; height: 19px; }
 .img-menu button.danger { font-weight: 700; }
+/* 체크리스트 오른쪽 클릭 메뉴(v25) — 커서 자리에 뜨는 작은 [삭제] 버튼 */
+.chk-menu { min-width: 0; z-index: 66; padding: 5px; }
+.chk-menu button { padding: 9px 13px; gap: 8px; white-space: nowrap; }
+.chk-menu .ico { width: 17px; height: 17px; }
+.chk-menu button.danger { font-weight: 700; }
 
 .sheet {
   position: fixed;

@@ -579,6 +579,7 @@
   }
 
   function closeNotebook() {
+    closeChkMenu();
     closeImgMenu();
     flushSave();
     cancelFlip();
@@ -1652,6 +1653,7 @@
 
   /* ─────────── 툴바 ─────────── */
   function setTool(tool, silent) {
+    closeChkMenu();
     closeImgMenu();
     if (tool !== state.tool) closeStylePopover();
     state.tool = tool;
@@ -1997,6 +1999,7 @@
   function goPage(index, opts) {
     opts = opts || {};
     if (!state.nb) return;
+    closeChkMenu();
     closeImgMenu();
     if (state.flipping) cancelFlip();   // 목차처럼 도중에 다른 쪽을 고르면 넘기기를 정리하고 바로 이동한다
     var total = state.nb.pages.length;
@@ -2923,6 +2926,81 @@
     toast('사진을 삭제했어요 — ↶ 되돌리기로 살릴 수 있어요');
   }
 
+  /* ─────────── 체크리스트 오른쪽 클릭 메뉴 (v25) ───────────
+     체크리스트 위에서 마우스 오른쪽 버튼을 누르면 브라우저 기본 메뉴를 막고
+     커서 자리에 [삭제] 버튼을 띄운다 — 도구(선택·타이핑·펜·형광펜·지우개)와 상관없이 된다.
+       · 왼쪽 클릭은 예전 그대로다: 필기 도구에서는 위 버튼줄이 뜨지 않는다.
+       · 바깥 누름·Esc·휠로 넘김·도구 바꿈·쪽 넘김·뒤로가기(closeTopOverlay)에서 닫힌다.
+       · 삭제는 pushUndo로 한 칸 기록한 뒤 지우므로 ↶ 되돌리기로 그대로 살아난다. */
+  var chkMenuTarget = null;        // { page, obj } — 메뉴를 연 체크리스트
+
+  function chkMenuOpen() {
+    var m = $('#chkMenu');
+    return !!(m && !m.hidden);
+  }
+
+  function closeChkMenu() {
+    var m = $('#chkMenu');
+    if (!m || m.hidden) { chkMenuTarget = null; return false; }
+    m.hidden = true;
+    chkMenuTarget = null;
+    return true;
+  }
+
+  function openChkMenu(page, obj, x, y) {
+    var m = $('#chkMenu');
+    if (!m) return;
+    hidePopovers();
+    chkMenuTarget = { page: page, obj: obj };
+    m.style.left = '0px';
+    m.style.top = '0px';
+    m.hidden = false;
+    var mw = m.offsetWidth || 128, mh = m.offsetHeight || 44;
+    var left = clamp(x - 6, 8, Math.max(8, window.innerWidth - mw - 8));
+    var top = y + 6;
+    if (top + mh > window.innerHeight - 8) top = y - mh - 6;      // 아래가 모자라면 커서 위로
+    top = clamp(top, 8, Math.max(8, window.innerHeight - mh - 8));
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+  }
+
+  function deleteChecklistObj(t) {
+    var page = t.page, obj = t.obj;
+    var i = page.objects.indexOf(obj);
+    if (i < 0) { toast('이미 지워진 체크리스트예요'); return; }
+    pushUndo(page);                       // ↶ 되돌리기 한 칸
+    page.objects.splice(i, 1);
+    if (state.selected && state.selected.objId === obj.id) { state.selected = null; }
+    var pageEl = $('#spread .page[data-page-id="' + page.id + '"]');
+    if (pageEl) { renderObjects(pageEl, page); syncHint(page); }
+    markDirty();
+    updateUndoButtons();
+    renderOptions();
+    toast('체크리스트를 삭제했어요 — ↶ 되돌리기로 살릴 수 있어요');
+  }
+
+  function onChecklistContextMenu(e) {
+    var el = e.target && e.target.closest ? e.target.closest('.obj-check') : null;
+    if (!el) return;
+    var wrapEl = el.closest('.obj');
+    if (!wrapEl || !wrapEl.classList.contains('obj-check')) return;
+    e.preventDefault();                 // 브라우저 기본 메뉴는 띄우지 않는다
+    e.stopPropagation();
+    if (lastPointerType !== 'mouse' || Date.now() - lastPointerAt > 1500) return;   // 손가락 길게 누름·키보드 메뉴는 막기만
+    var pageEl = wrapEl.closest('.page');
+    if (!pageEl) return;
+    var page = pageById(pageEl.dataset.pageId);
+    if (!page) return;
+    var obj = null;
+    for (var i = 0; i < (page.objects || []).length; i++) {
+      if (page.objects[i].id === wrapEl.dataset.objId) { obj = page.objects[i]; break; }
+    }
+    if (!obj) return;
+    setActivePage(pageEl);
+    selectObject(pageEl, wrapEl);       // 오른쪽 클릭한 체크리스트를 골라 둔다
+    openChkMenu(page, obj, e.clientX, e.clientY);
+  }
+
   function onImageContextMenu(e) {
     var imgEl = e.target && e.target.closest ? e.target.closest('.obj-image') : null;
     if (!imgEl) return;
@@ -3170,7 +3248,7 @@
   function onStageWheel(e) {
     if ($('#noteView').hidden) return;               // 책장 화면
     if (e.ctrlKey || e.metaKey) return;              // 확대/축소
-    if (closeImgMenu()) { if (e.cancelable) e.preventDefault(); return; }   // 사진 메뉴가 열려 있으면 먼저 닫는다
+    if (closeChkMenu() || closeImgMenu()) { if (e.cancelable) e.preventDefault(); return; }   // 커서 메뉴가 열려 있으면 먼저 닫는다
     if (overlayOpen()) return;                       // 창·서랍·팝오버의 스크롤을 방해하지 않는다
     if (scrollsInside(e.target)) return;
 
@@ -3408,6 +3486,7 @@
     if (!$('#promptModal').hidden) {
       if (activePromptCancel) { activePromptCancel(); return true; }
     }
+    if (closeChkMenu()) return true;
     if (closeImgMenu()) return true;
     if (!$('#searchModal').hidden) { closeSearch(); return true; }
     if (!$('#settingsSheet').hidden) { closeSettings(); return true; }
@@ -3696,6 +3775,15 @@
       lastPointerAt = Date.now();
     }, true);
     spread.addEventListener('contextmenu', onImageContextMenu);
+    spread.addEventListener('contextmenu', onChecklistContextMenu);
+    $('#chkMenu').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-chk]');
+      if (!b) return;
+      var t = chkMenuTarget;
+      closeChkMenu();
+      if (!t) return;
+      if (b.dataset.chk === 'delete') deleteChecklistObj(t);
+    });
     $('#imgMenu').addEventListener('click', function (e) {
       var b = e.target.closest('[data-img]');
       if (!b) return;
@@ -3710,9 +3798,10 @@
     });
     // 바깥을 누르면 닫힌다(메뉴 안을 누를 때는 그대로 둔다)
     document.addEventListener('pointerdown', function (e) {
-      if (!imgMenuOpen()) return;
-      if (e.target.closest && e.target.closest('#imgMenu')) return;
+      if (!imgMenuOpen() && !chkMenuOpen()) return;
+      if (e.target.closest && (e.target.closest('#imgMenu') || e.target.closest('#chkMenu'))) return;
       closeImgMenu();
+      closeChkMenu();
     }, true);
 
     // 키보드
@@ -3726,7 +3815,7 @@
         return;
       }
       if (typing || $('#noteView').hidden) return;
-      if (e.key === 'Escape' && closeImgMenu()) return;   // 사진 메뉴가 열려 있으면 그것부터 닫기
+      if (e.key === 'Escape' && (closeChkMenu() || closeImgMenu())) return;   // 커서 메뉴(체크리스트·사진)가 열려 있으면 먼저 닫기
       if (e.key === 'Escape' && barsCollapsed()) { setBarsCollapsed(false); return; }
       var k = e.key.toLowerCase();
       if (k === 'v') setTool('select');
@@ -3740,7 +3829,8 @@
 
     // 리사이즈
     window.addEventListener('resize', debounce(function () {
-      closeImgMenu();   // 커서 자리에 떠 있던 사진 메뉴는 위치가 어긋나므로 닫는다
+      closeChkMenu();   // 커서 자리에 떠 있던 메뉴는 위치가 어긋나므로 닫는다
+      closeImgMenu();
       if ($('#noteView').hidden) return;
       var wasSpread = state.spread;
       var nowSpread = wantSpread();
@@ -3777,7 +3867,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '24';
+  var APP_VERSION = '25';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)

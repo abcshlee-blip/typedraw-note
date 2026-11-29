@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Nanum+Myeongjo:wght@400;700&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&family=Gowun+Dodum&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=24" />
+<link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body>
 
@@ -74,7 +74,7 @@
       </button>
     </div>
     <footer class="shelf-foot">
-      <span class="shelf-hint">기기에 자동 저장 · 오프라인에서도 열립니다<span id="appVer" class="app-version">· v24</span></span>
+      <span class="shelf-hint">기기에 자동 저장 · 오프라인에서도 열립니다<span id="appVer" class="app-version">· v25</span></span>
       <button id="btnImportTop" class="link-btn" type="button">백업 불러오기</button>
     </footer>
   </section>
@@ -209,6 +209,13 @@
   <button type="button" data-img="delete" class="danger" role="menuitem"><svg class="ico"><use href="#i-trash"/></svg>삭제</button>
 </div>
 
+<!-- 체크리스트 오른쪽 클릭 메뉴 (v25) — 브라우저 기본 메뉴 대신 커서 자리에 뜨는 [삭제] 버튼 -->
+<div id="chkMenu" class="popover chk-menu" role="menu" aria-label="체크리스트 메뉴" hidden>
+  <button type="button" data-chk="delete" class="danger" role="menuitem">
+    <svg class="ico"><use href="#i-trash"/></svg>삭제
+  </button>
+</div>
+
 <!-- 노트 설정 시트 -->
 <div id="settingsSheet" class="sheet" hidden>
   <div class="sheet-head">
@@ -329,6 +336,6 @@
 
 <div id="printArea"></div>
 
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
