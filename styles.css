@@ -527,6 +527,12 @@ body {
    S펜·손가락 필기는 문자 위에서도 그대로 되도록 위 버튼줄은 이때 누를 수 없게 둔다. */
 .spread.drawing .obj-text { pointer-events: auto; }
 .spread.drawing .obj-text .handle-bar { display: none; }
+/* 체크리스트도 어떤 도구(펜·형광펜·지우개)에서도 늘 눌러 쓸 수 있게 살려 둔다(v22).
+   예전에는 필기 도구일 때 .obj 전체가 pointer-events:none 이 되어 체크박스·항목·버튼이
+   모두 종이(캔버스)로 넘어가 클릭도, 키보드 입력도 되지 않았다. */
+.spread.drawing .obj-check { pointer-events: auto; }
+.spread.drawing .obj-check .handle-bar { display: none; }   /* 필기 도구일 때는 위 버튼줄을 숨겨 필기를 막지 않게 */
+.spread.drawing .obj-check .item, .spread.drawing .obj-check .chk-head { user-select: text; -webkit-user-select: text; }
 
 .page .folio {
   position: absolute;
@@ -645,26 +651,51 @@ body {
   gap: calc(var(--pscale) * 8px);
   padding: calc(var(--pscale) * 3px) 0;
 }
+.obj-check .chk-box {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  /* 누름 영역만 넓히고 자리는 그대로 — 여백과 음수 마진이 서로 상쇄된다(v22) */
+  padding: calc(var(--pscale) * 6px) calc(var(--pscale) * 2px) calc(var(--pscale) * 6px) calc(var(--pscale) * 6px);
+  margin: calc(var(--pscale) * -6px) calc(var(--pscale) * -2px) calc(var(--pscale) * -6px) calc(var(--pscale) * -6px);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
 .obj-check input[type="checkbox"] {
   width: calc(var(--pscale) * 22px);
   height: calc(var(--pscale) * 22px);
   margin-top: calc(var(--pscale) * 5px);
   accent-color: #8c4a3f;
   flex: none;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 .obj-check .item {
   flex: 1;
+  display: block;
   outline: none;
   user-select: text;
   -webkit-user-select: text;
   font-size: calc(var(--pscale) * 24px);
   line-height: 1.45;
+  min-height: 1.45em;   /* 빈 항목도 한 줄 높이를 가져 손가락으로 누를 수 있게(v22) */
+  min-width: 1.5em;
   overflow-wrap: anywhere;
+  cursor: text;
+  touch-action: manipulation;
 }
 .obj-check .item.done { text-decoration: line-through; opacity: 0.55; }
 .obj-check .row-del {
   border: 0; background: none; color: inherit; opacity: 0.35;
-  font-size: calc(var(--pscale) * 22px); cursor: pointer; padding: 0 2px;
+  font-size: calc(var(--pscale) * 22px); cursor: pointer;
+  /* 손가락으로도 누르기 쉽게 누름 영역을 넓힌다(v22) */
+  padding: 0 calc(var(--pscale) * 5px);
+  min-width: calc(var(--pscale) * 28px);
+  min-height: calc(var(--pscale) * 28px);
+  line-height: 1;
+  touch-action: manipulation;
 }
 .obj-check .row-del:hover { opacity: 0.8; }
 .obj-check .chk-add {
@@ -675,7 +706,8 @@ body {
   font-family: var(--font-ui);
   font-size: calc(var(--pscale) * 20px);
   cursor: pointer;
-  padding: 0;
+  padding: calc(var(--pscale) * 4px) calc(var(--pscale) * 6px);   /* 손가락 누름 영역(v22) */
+  touch-action: manipulation;
 }
 
 /* 사진 */
