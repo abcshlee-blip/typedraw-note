@@ -1041,7 +1041,8 @@
       });
     } else if (obj.type === 'check') {
       wrap.style.width = (obj.w / PW * 100) + '%';
-      wrap.appendChild(buildHandleBar(obj, page, pageEl));
+      var chkBar = buildHandleBar(obj, page, pageEl);
+      wrap.appendChild(chkBar);
       var box = el('div', 'obj-check');
       var head = el('div', 'chk-head');
       head.contentEditable = 'true';
@@ -1111,6 +1112,22 @@
       });
       box.appendChild(addRow);
 
+      /* 손잡이 바의 빈 자리를 잡아도 옮겨지게(v23) — ⠿ 이동·× 삭제 버튼은 원래 리스너가 처리 */
+      chkBar.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;   // 오른쪽·가운데 버튼은 그대로
+        if (e.target.closest && e.target.closest('button')) return;
+        e.preventDefault(); e.stopPropagation();
+        setActivePage(pageEl); selectObject(pageEl, wrap);
+        startMove(e, obj, page, pageEl, wrap, { threshold: 4 });
+      });
+
+      /* 체크리스트도 마우스(·손가락)로 잡아 옮기기 (v23)
+         · 상자의 빈 여백·테두리(안쪽 여백, 줄 사이)를 끌면 옮겨진다. 도구가 펜·형광펜·지우개여도
+           마우스로는 바로 잡혀 옮겨지고, 상자 밖 종이에 그리는 것은 그대로다.
+         · 체크박스·버튼은 늘 기본 동작(체크 토글·삭제·항목 추가).
+         · 제목·항목 글자칸은 터치·펜으로 누르면 예전처럼 그 자리 편집, 마우스도 편집 중이면 글자 긁기.
+           편집 중이 아닐 때 마우스로 글자칸을 끌면 옮겨지고, 그냥 누르면 누른 자리에 커서가 놓인다
+           (문자박스 v18과 같은 규칙). */
       box.addEventListener('pointerdown', function (e) {
         if (e.pointerType === 'mouse' && e.button !== 0) return;   // 오른쪽·가운데 버튼은 그대로
         var t = e.target;
@@ -1119,10 +1136,20 @@
         e.stopPropagation();
         setActivePage(pageEl);
         selectObject(pageEl, wrap);
-        // 체크박스·버튼·제목·항목은 브라우저 기본 동작을 그대로 둔다
-        // (체크 토글, 글자칸 포커스와 가상 키보드). preventDefault 하면 포커스가 막힌다.
-        if (t.closest && (t.closest('input') || t.closest('.chk-box') || t.closest('button') || t.closest('.item') || t.closest('.chk-head'))) return;
-        if (e.cancelable) e.preventDefault();   // 그 밖의 여백만 새 커서·선택이 생기지 않게
+        // 체크박스·버튼은 브라우저 기본 동작을 그대로 둔다(체크 토글·삭제·항목 추가)
+        if (t.closest && (t.closest('input') || t.closest('.chk-box') || t.closest('button'))) return;
+        var onText = !!(t.closest && (t.closest('.item') || t.closest('.chk-head')));
+        if (onText) {
+          // 터치·펜은 글자칸을 누르면 그 자리 편집(가상 키보드) — 예전 그대로
+          if (e.pointerType !== 'mouse') return;
+          // 편집 중에 글자 위를 끄는 것은 글자 긁기로 남긴다
+          if (box.contains(document.activeElement)) return;
+        }
+        if (e.cancelable) e.preventDefault();   // 새 커서·글자 선택이 끼어들지 않게
+        startMove(e, obj, page, pageEl, wrap, {
+          threshold: 4,        // 4px 넘게 끌면 이동, 그 안에서 떼면 클릭
+          onTap: onText ? function (ev) { placeCaretAt(t, ev.clientX, ev.clientY); } : null
+        });
       });
       wrap.appendChild(box);
     } else if (obj.type === 'image') {
@@ -3704,7 +3731,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '22';
+  var APP_VERSION = '23';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
