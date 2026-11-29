@@ -834,6 +834,11 @@
     if (!pageEl) return;
     setActivePage(pageEl);
 
+    // 체크리스트 상자는 어떤 도구에서도 그 자체 UI(체크박스·글자칸·버튼)가 먼저 받는다(v22).
+    // 여기서 막지 않으면 펜·형광펜 도구일 때 상자 위에서 필기가 시작되며 기본 동작을 막아
+    // 체크가 안 되고 글자를 넣을 수도 없었다.
+    if (target.closest('.obj-check')) return;
+
     // 객체 조작(선택·이동·크기·삭제)은 객체 쪽 리스너가 처리
     if (target.closest('.handle-bar') || target.closest('.size-handle')) return;
 
@@ -1062,6 +1067,20 @@
         span.spellcheck = false;
         span.textContent = item.text || '';
         span.addEventListener('input', function () { item.text = span.innerText; markDirty(); });
+        // 엔터로 다음 항목을 이어서 만들기(v22) — 한글 조합 중 엔터는 조합 확정으로 넘긴다
+        span.addEventListener('keydown', function (e) {
+          if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          item.text = span.innerText;
+          pushUndo(page);
+          var at = obj.items.indexOf(item);
+          if (at < 0) at = obj.items.length - 1;
+          obj.items.splice(at + 1, 0, { text: '', done: false });
+          renderObjects(pageEl, page);
+          markDirty();
+          var spans = pageEl.querySelectorAll('.obj[data-obj-id="' + obj.id + '"] .item');
+          if (spans[at + 1]) spans[at + 1].focus();
+        });
         var del = el('button', 'row-del');
         del.type = 'button';
         del.textContent = '×';
@@ -1071,7 +1090,9 @@
           renderObjects(pageEl, page);
           markDirty();
         });
-        li.appendChild(cb); li.appendChild(span); li.appendChild(del);
+        var cbBox = el('label', 'chk-box');   // 손가락으로도 누르기 쉽게 누름 영역을 넓히는 포장(v22)
+        cbBox.appendChild(cb);
+        li.appendChild(cbBox); li.appendChild(span); li.appendChild(del);
         ul.appendChild(li);
       });
       box.appendChild(ul);
@@ -1091,12 +1112,17 @@
       box.appendChild(addRow);
 
       box.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;   // 오른쪽·가운데 버튼은 그대로
+        var t = e.target;
+        if (t && t.closest && t.closest('.handle-bar')) return;    // 이동·삭제 버튼은 원래 리스너가 처리
+        // 상자 안 어디를 눌러도 종이(필기)로 넘기지 않는다 — 도구가 펜·형광펜·지우개여도(v22)
+        e.stopPropagation();
         setActivePage(pageEl);
-        if (e.target.closest('.handle-bar')) return;
         selectObject(pageEl, wrap);
-        if (!e.target.closest('.item') && !e.target.closest('button') && !e.target.closest('input')) {
-          e.stopPropagation();
-        }
+        // 체크박스·버튼·제목·항목은 브라우저 기본 동작을 그대로 둔다
+        // (체크 토글, 글자칸 포커스와 가상 키보드). preventDefault 하면 포커스가 막힌다.
+        if (t.closest && (t.closest('input') || t.closest('.chk-box') || t.closest('button') || t.closest('.item') || t.closest('.chk-head'))) return;
+        if (e.cancelable) e.preventDefault();   // 그 밖의 여백만 새 커서·선택이 생기지 않게
       });
       wrap.appendChild(box);
     } else if (obj.type === 'image') {
@@ -1466,12 +1492,21 @@
   }
 
   function insertChecklist() {
-    addObjectToActive({
+    var obj = {
       id: uid('ob'), type: 'check',
       x: 110, y: 170, w: 560,
       title: '체크리스트',
       items: [{ text: '', done: false }]
-    });
+    };
+    addObjectToActive(obj);
+    // 넣은 상자를 바로 고른 상태로 두고 첫 항목에 커서를 둔다 — 바로 입력할 수 있게(v22)
+    var pageEl = activePageEl();
+    if (!pageEl) return;
+    var wrap = pageEl.querySelector('.obj[data-obj-id="' + obj.id + '"]');
+    if (!wrap) return;
+    selectObject(pageEl, wrap);
+    var first = wrap.querySelector('.item');
+    if (first) { try { first.focus(); } catch (err) {} }
   }
 
   function insertDate() {
@@ -3669,7 +3704,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '21';
+  var APP_VERSION = '22';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
