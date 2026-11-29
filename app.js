@@ -836,8 +836,9 @@
 
     // 체크리스트 상자는 어떤 도구에서도 그 자체 UI(체크박스·글자칸·버튼)가 먼저 받는다(v22).
     // 여기서 막지 않으면 펜·형광펜 도구일 때 상자 위에서 필기가 시작되며 기본 동작을 막아
-    // 체크가 안 되고 글자를 넣을 수도 없었다.
-    if (target.closest('.obj-check')) return;
+    // 체크가 안 되고 글자를 넣을 수도 없었다. 테두리 밖 잡기 띠(.obj-check-grab)는 예외 —
+    // 그 위에서는 예전처럼 종이에 그릴 수 있게 넘긴다(손가락·S펜).
+    if (target.closest('.obj-check') && !target.closest('.obj-check-grab')) return;
 
     // 객체 조작(선택·이동·크기·삭제)은 객체 쪽 리스너가 처리
     if (target.closest('.handle-bar') || target.closest('.size-handle')) return;
