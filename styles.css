@@ -532,6 +532,9 @@ body {
    모두 종이(캔버스)로 넘어가 클릭도, 키보드 입력도 되지 않았다. */
 .spread.drawing .obj-check { pointer-events: auto; }
 .spread.drawing .obj-check .handle-bar { display: none; }   /* 필기 도구일 때는 위 버튼줄을 숨겨 필기를 막지 않게 */
+/* 단, 체크리스트를 눌러 고른 상태(.selected)에서는 필기 도구여도 위 버튼줄(⠿ 이동·× 삭제)을 띄운다(v24).
+   상자 안을 누르면 고른 상태가 되고, × 를 누르면 상자 전체가 지워진다. 종이 빈 곳을 누르면 선택이 풀리며 다시 숨는다. */
+.spread.drawing .obj-check.selected .handle-bar { display: flex; pointer-events: auto; }
 .spread.drawing .obj-check .item, .spread.drawing .obj-check .chk-head { user-select: text; -webkit-user-select: text; }
 
 .page .folio {

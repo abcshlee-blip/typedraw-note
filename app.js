@@ -1532,10 +1532,37 @@
     markDirty();
   }
 
+  /* 새 체크리스트 자리 찾기(v24)
+     예전에는 늘 같은 자리(110,170)에 만들어 연달아 넣으면 완전히 겹쳤다.
+     이미 거의 같은 자리에 객체가 있으면 28px씩 비껴 가며 빈 자리를 찾고,
+     쪽 끝에 닿으면 그 안쪽으로 붙여 둔다(쪽 밖으로 나가지 않게). */
+  function checklistSpot(page, w) {
+    var STEP = 28, baseX = 110, baseY = 170;
+    var maxX = clamp(PW - w - 12, 10, PW - 80);
+    var maxY = clamp(PH - 200, 10, PH - 80);
+    var taken = function (x, y) {
+      return (page.objects || []).some(function (o) {
+        if (typeof o.x !== 'number' || typeof o.y !== 'number') return false;
+        return Math.abs(o.x - x) < 24 && Math.abs(o.y - y) < 24;
+      });
+    };
+    var x = baseX, y = baseY;
+    for (var i = 0; i < 40; i++) {
+      x = clamp(baseX + STEP * i, 10, maxX);
+      y = clamp(baseY + STEP * i, 10, maxY);
+      if (!taken(x, y)) return { x: x, y: y };
+      if (x >= maxX && y >= maxY) break;   // 쪽 안쪽에 더 비켜 갈 자리가 없다
+    }
+    return { x: x, y: y };
+  }
+
   function insertChecklist() {
+    var page = activePage();
+    var w = 560;
+    var spot = page ? checklistSpot(page, w) : { x: 110, y: 170 };
     var obj = {
       id: uid('ob'), type: 'check',
-      x: 110, y: 170, w: 560,
+      x: spot.x, y: spot.y, w: w,
       title: '체크리스트',
       items: [{ text: '', done: false }]
     };
@@ -3745,7 +3772,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '23';
+  var APP_VERSION = '24';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
