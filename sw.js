@@ -1,4 +1,6 @@
 /* TypeDraw 노트 — 오프라인 우선 Service Worker */
+/* v24 보완(2026-11-30): 필기 도구에서 체크리스트를 고른 뒤 종이 빈 곳을 누르면 선택이 풀린다.
+   이 파일이 한 바이트라도 달라져야 설치해 둔 앱이 새 app.js·styles.css를 다시 받아 간다. */
 const CACHE = 'typedraw-note-v24';
 const CORE = [
   './',

@@ -858,6 +858,11 @@
     }
 
     if (objEl) { hideSelection(); }
+    else if (document.querySelector('#spread .obj-check.selected')) {
+      // 필기 도구에서도 체크리스트는 눌러 고를 수 있게 됐으므로(v24),
+      // 종이 빈 곳을 누르면 그 선택을 풀어 위 버튼줄(× 삭제)이 다시 숨게 한다.
+      hideSelection();
+    }
     e.preventDefault();
     startStroke(pageEl, e);
   }
