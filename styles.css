@@ -649,6 +649,17 @@ body {
 .obj-check { cursor: grab; }
 .obj.moving .obj-check { cursor: grabbing; }
 .obj.moving .obj-check * { cursor: grabbing; }
+/* 테두리 바깥 10px 잡기 띠 — 상자 본체는 이 띠 위에 그려져 안쪽 클릭은 그대로 상자가 받는다(v23) */
+.obj-check > .obj-check { position: relative; z-index: 1; }
+.obj-check-grab {
+  position: absolute;
+  inset: -10px;
+  border-radius: 12px;
+  z-index: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.obj.moving .obj-check-grab { cursor: grabbing; }
 .obj-check ul { list-style: none; margin: 0; padding: 0; }
 .obj-check li {
   display: flex;

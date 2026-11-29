@@ -1151,6 +1151,19 @@
           onTap: onText ? function (ev) { placeCaretAt(t, ev.clientX, ev.clientY); } : null
         });
       });
+      /* 상자 테두리 바로 바깥의 잡기 띠(v23)
+         상자 안쪽 여백은 v22에서 넓힌 체크박스 누름 영역이 거의 다 차지해 손가락으로 잡기 어렵다.
+         그래서 테두리 바깥 10px을 잡기 자리로 둔다 — 여기서 끌면(마우스·손가락) 상자가 옮겨진다.
+         필기 도구일 때 S펜·손가락은 예전처럼 종이로 통과해 그 위에 그려진다(마우스는 이동). */
+      var grab = el('div', 'obj-check-grab');
+      grab.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;   // 오른쪽·가운데 버튼은 그대로
+        if (isDrawTool() && e.pointerType !== 'mouse') return;     // 펜·손가락 필기는 종이로 넘긴다
+        e.preventDefault(); e.stopPropagation();
+        setActivePage(pageEl); selectObject(pageEl, wrap);
+        startMove(e, obj, page, pageEl, wrap, { threshold: 4 });
+      });
+      wrap.appendChild(grab);
       wrap.appendChild(box);
     } else if (obj.type === 'image') {
       wrap.style.width = (obj.w / PW * 100) + '%';
