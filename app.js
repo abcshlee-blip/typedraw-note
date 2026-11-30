@@ -1064,6 +1064,11 @@
         var cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.checked = !!item.done;
+        cb.setAttribute('aria-label', '완료 표시');
+        cb.title = '완료 표시';
+        /* 체크박스 — 누를 때마다 완료 ↔ 활성(v26)
+           · 완료면 올리브 회색 둥근 사각에 흰 ✓, 글자는 흐려지며 가운데 취소선(styles.css)
+           · 다시 누르면 체크가 풀리고 원래 진한 글자·취소선 없음으로 돌아온다 */
         cb.addEventListener('change', function () {
           pushUndo(page);
           item.done = cb.checked;
@@ -1092,6 +1097,8 @@
         var del = el('button', 'row-del');
         del.type = 'button';
         del.textContent = '×';
+        del.title = '항목 삭제';
+        del.setAttribute('aria-label', '항목 삭제');
         del.addEventListener('click', function () {
           pushUndo(page);
           obj.items.splice(ii, 1);
@@ -2583,17 +2590,32 @@
     ctx.font = '24px ' + fontCss('sans');
     (obj.items || []).forEach(function (it, i) {
       var iy = y + 44 + i * lh;
-      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.6)' : 'rgba(80,66,44,0.7)';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(x, iy + 4, 18, 18);
+      /* 완료 항목은 화면과 같게 — 올리브 회색 둥근 칸에 흰 ✓, 글자는 흐리게·가운데 줄(v26) */
       if (it.done) {
+        ctx.fillStyle = '#b5b28c';
+        roundRect(ctx, x, iy + 4, 18, 18, 4);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(x + 3, iy + 12); ctx.lineTo(x + 8, iy + 18); ctx.lineTo(x + 17, iy + 5);
+        ctx.moveTo(x + 4, iy + 13); ctx.lineTo(x + 8, iy + 17); ctx.lineTo(x + 15, iy + 7);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = dark ? 'rgba(255,255,255,0.6)' : 'rgba(80,66,44,0.7)';
+        ctx.lineWidth = 1.6;
+        roundRect(ctx, x, iy + 4, 18, 18, 4);
         ctx.stroke();
       }
-      ctx.fillStyle = it.done ? (dark ? 'rgba(242,239,230,0.55)' : 'rgba(51,44,33,0.55)') : (dark ? '#f2efe6' : '#332c21');
+      ctx.fillStyle = it.done ? (dark ? 'rgba(242,239,230,0.5)' : 'rgba(51,44,33,0.5)') : (dark ? '#f2efe6' : '#332c21');
       var label = wrapText(ctx, it.text || '', width - 34)[0] || '';
       ctx.fillText(label, x + 30, iy + 2);
+      if (it.done && label) {
+        ctx.strokeStyle = dark ? 'rgba(242,239,230,0.5)' : 'rgba(51,44,33,0.5)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 30, iy + 14); ctx.lineTo(x + 30 + ctx.measureText(label).width, iy + 14);
+        ctx.stroke();
+      }
     });
     ctx.restore();
   }
@@ -3867,7 +3889,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '25';
+  var APP_VERSION = '26';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
