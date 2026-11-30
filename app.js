@@ -1051,6 +1051,8 @@
       var chkBar = buildHandleBar(obj, page, pageEl);
       wrap.appendChild(chkBar);
       var box = el('div', 'obj-check');
+      /* 오른쪽 아래 동그라미로 늘려 둔 높이(v27) — 다시 그릴 때도 그대로 */
+      if (obj.h > 0) box.style.minHeight = 'calc(var(--pscale) * ' + obj.h + 'px)';
       var head = el('div', 'chk-head');
       head.contentEditable = 'true';
       head.spellcheck = false;
@@ -1179,6 +1181,14 @@
       });
       wrap.appendChild(grab);
       wrap.appendChild(box);
+
+      /* 크기 조절 동그라미(v27) — 문자박스 오른쪽 아래와 똑같은 모양·손맛.
+         고른 상태에서만 보이고, 당기면 가로 너비와 세로 높이가 함께 따라온다. */
+      var chkSh = el('div', 'size-handle');
+      chkSh.title = '크기 조절';
+      chkSh.setAttribute('aria-label', '크기 조절');
+      wrap.appendChild(chkSh);
+      bindCheckSizeHandle(pageEl, page, obj, wrap, box, chkSh);
     } else if (obj.type === 'image') {
       wrap.style.width = (obj.w / PW * 100) + '%';
       wrap.appendChild(buildHandleBar(obj, page, pageEl));
@@ -1469,6 +1479,73 @@
         handle.removeEventListener('pointerup', up);
         handle.removeEventListener('pointercancel', up);
         markDirty();
+      }
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+  }
+
+  /* 체크리스트 크기 조절(v27)
+     문자박스·사진의 오른쪽 아래 동그라미(bindSizeHandle)와 같은 손잡이를 체크리스트에도 단다.
+     · 가로로 당기면 너비가, 세로로 당기면 높이가 함께 바뀐다(대각선으로 당기면 둘 다).
+     · 높이는 '최소 높이'로 두어(제목·항목·+ 항목이 차지하는 자연 높이가 바닥) 항목이 늘어도
+       글자가 잘리지 않고, 내용보다 작게 줄어들지도 않는다.
+     · 실제로 움직이기 시작할 때 한 번만 pushUndo하고, 손을 떼면 markDirty로 저장 — ↶로 되돌아간다. */
+  function bindCheckSizeHandle(pageEl, page, obj, wrapEl, boxEl, handle) {
+    var CHECK_MIN_W = 160;   // 이보다 좁아지면 체크박스·×가 겹쳐 망가진다
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;   // 오른쪽·가운데 버튼은 그대로
+      e.preventDefault(); e.stopPropagation();
+      var r = pageEl.getBoundingClientRect();
+      var unitX = PW / r.width, unitY = PH / r.height;
+      var sx = e.clientX, sy = e.clientY;
+      var ow = obj.w, oh = obj.h > 0 ? obj.h : 0;
+      var started = false;
+      setActivePage(pageEl); selectObject(pageEl, wrapEl);
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+
+      /* 지금 내용(제목·항목·+ 항목)이 차지하는 높이 — 쪽 좌표(800×1131) 단위 */
+      function naturalH() {
+        var cs = window.getComputedStyle(boxEl);
+        var padT = parseFloat(cs.paddingTop) || 0, padB = parseFloat(cs.paddingBottom) || 0;
+        var top = Infinity, bottom = -Infinity;
+        Array.prototype.forEach.call(boxEl.children, function (k) {
+          var kr = k.getBoundingClientRect();
+          if (!kr.height) return;
+          if (kr.top < top) top = kr.top;
+          if (kr.bottom > bottom) bottom = kr.bottom;
+        });
+        if (!isFinite(top)) return padT + padB;
+        return ((bottom - top) + padT + padB) * (PW / r.width);
+      }
+      if (!oh) oh = naturalH();
+      var floorH = naturalH();
+
+      function move(ev) {
+        if (ev.pointerId !== e.pointerId) return;
+        var dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (!started) {
+          if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;   // 아직 누른 채 머무름
+          started = true;
+          pushUndo(page);                                     // 끌기 전 크기로 되돌리기
+        }
+        obj.w = clamp(ow + dx * unitX, CHECK_MIN_W, PW - obj.x);
+        /* 세로로 당긴 때만 높이를 남긴다 — 가로로만 늘렸는데 높이가 굳어 버리지 않게 */
+        if (dy > 2 || dy < -2 || obj.h > 0) {
+          obj.h = clamp(oh + dy * unitY, floorH, PH - obj.y);
+          boxEl.style.minHeight = 'calc(var(--pscale) * ' + obj.h + 'px)';
+        }
+        wrapEl.style.width = (obj.w / PW * 100) + '%';
+        if (ev.cancelable) ev.preventDefault();
+      }
+      function up(ev) {
+        if (ev && ev.pointerId != null && ev.pointerId !== e.pointerId) return;
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+        if (started) markDirty();                            // 자동 저장
       }
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', up);
@@ -2564,12 +2641,30 @@
 
   function drawCheckObj(ctx, obj, dark) {
     var pad = 12;
-    var width = obj.w - pad * 2;
-    var x = obj.x + pad, y = obj.y + pad;
-    var lh = 34;
-    var h = 44 + (obj.items || []).length * lh + 16;
+    var width = Math.max(40, obj.w - pad * 2);
+    var x = obj.x + pad, top = obj.y + pad;
+    var lh = 35;
 
+    /* v27 — 오른쪽 아래 동그라미로 늘린 너비·높이를 그대로 반영한다.
+       높이를 먼저 계산해 상자 테두리를 그리고, 너비가 좁아 줄바꿈된 제목·항목도 여러 줄로 그린다. */
     ctx.save();
+    ctx.textBaseline = 'top';
+    ctx.font = '700 24px ' + fontCss('sans');
+    var headLines = wrapText(ctx, obj.title || '체크리스트', width);
+    if (!headLines.length) headLines = [''];
+    var headH = headLines.length * 32;
+    var itemTop = top + headH + 4 + 8;
+    ctx.font = '24px ' + fontCss('sans');
+    var rows = (obj.items || []).map(function (it) {
+      var lines = wrapText(ctx, it.text || '', width - 30);
+      if (!lines.length) lines = [''];
+      return { lines: lines, h: Math.max(lh, lines.length * lh), done: !!it.done };
+    });
+    var contentH = 0;
+    rows.forEach(function (row) { contentH += row.h; });
+    var natural = (itemTop - obj.y) + contentH + pad + 6;
+    var h = Math.max(natural, obj.h || 0);
+
     ctx.fillStyle = dark ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.45)';
     roundRect(ctx, obj.x, obj.y, obj.w, h, 8);
     ctx.fill();
@@ -2580,18 +2675,17 @@
 
     ctx.fillStyle = dark ? '#f2efe6' : '#332c21';
     ctx.font = '700 24px ' + fontCss('sans');
-    ctx.textBaseline = 'top';
-    ctx.fillText(obj.title || '체크리스트', x, y);
+    headLines.forEach(function (line, i) { ctx.fillText(line, x, top + i * 32); });
     ctx.beginPath();
-    ctx.moveTo(x, y + 34); ctx.lineTo(x + width, y + 34);
+    ctx.moveTo(x, top + headH + 4); ctx.lineTo(x + width, top + headH + 4);
     ctx.strokeStyle = dark ? 'rgba(255,255,255,0.16)' : 'rgba(120,100,70,0.22)';
     ctx.stroke();
 
     ctx.font = '24px ' + fontCss('sans');
-    (obj.items || []).forEach(function (it, i) {
-      var iy = y + 44 + i * lh;
+    var iy = itemTop;
+    rows.forEach(function (row) {
       /* 완료 항목은 화면과 같게 — 올리브 회색 둥근 칸에 흰 ✓, 글자는 흐리게·가운데 줄(v26) */
-      if (it.done) {
+      if (row.done) {
         ctx.fillStyle = '#b5b28c';
         roundRect(ctx, x, iy + 4, 18, 18, 4);
         ctx.fill();
@@ -2606,16 +2700,19 @@
         roundRect(ctx, x, iy + 4, 18, 18, 4);
         ctx.stroke();
       }
-      ctx.fillStyle = it.done ? (dark ? 'rgba(242,239,230,0.5)' : 'rgba(51,44,33,0.5)') : (dark ? '#f2efe6' : '#332c21');
-      var label = wrapText(ctx, it.text || '', width - 34)[0] || '';
-      ctx.fillText(label, x + 30, iy + 2);
-      if (it.done && label) {
-        ctx.strokeStyle = dark ? 'rgba(242,239,230,0.5)' : 'rgba(51,44,33,0.5)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(x + 30, iy + 14); ctx.lineTo(x + 30 + ctx.measureText(label).width, iy + 14);
-        ctx.stroke();
-      }
+      ctx.fillStyle = row.done ? (dark ? 'rgba(242,239,230,0.5)' : 'rgba(51,44,33,0.5)') : (dark ? '#f2efe6' : '#332c21');
+      row.lines.forEach(function (line, i) {
+        ctx.fillText(line, x + 30, iy + 2 + i * lh);
+        if (row.done && line) {
+          ctx.strokeStyle = dark ? 'rgba(242,239,230,0.5)' : 'rgba(51,44,33,0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(x + 30, iy + 14 + i * lh);
+          ctx.lineTo(x + 30 + ctx.measureText(line).width, iy + 14 + i * lh);
+          ctx.stroke();
+        }
+      });
+      iy += row.h;
     });
     ctx.restore();
   }
@@ -3889,7 +3986,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '26';
+  var APP_VERSION = '27';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)
