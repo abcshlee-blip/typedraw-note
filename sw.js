@@ -1,12 +1,12 @@
 /* TypeDraw 노트 — 오프라인 우선 Service Worker */
 /* v25(2026-11-30): 체크리스트를 마우스 오른쪽 버튼으로 누르면 커서 자리에 [삭제] 메뉴가 뜬다.
    이 파일이 한 바이트라도 달라져야 설치해 둔 앱이 새 app.js·styles.css를 다시 받아 간다. */
-const CACHE = 'typedraw-note-v25';
+const CACHE = 'typedraw-note-v26';
 const CORE = [
   './',
   './index.html',
-  './styles.css?v=25',
-  './app.js?v=25',
+  './styles.css?v=26',
+  './app.js?v=26',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
