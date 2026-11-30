@@ -4082,6 +4082,10 @@
     document.addEventListener('keydown', function (e) {
       var t = e.target;
       var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      /* 커서 메뉴(문자박스·체크리스트·사진)가 열려 있으면 Esc로 먼저 닫는다.
+         문자박스를 편집 중인 채로 오른쪽 클릭해 메뉴를 열어도 Esc가 먹도록 입력 검사보다 앞에 둔다(v28). */
+      if (e.key === 'Escape' && !$('#noteView').hidden &&
+          (closeTxtMenu() || closeChkMenu() || closeImgMenu())) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         if (typing) return;
         e.preventDefault();
@@ -4089,7 +4093,6 @@
         return;
       }
       if (typing || $('#noteView').hidden) return;
-      if (e.key === 'Escape' && (closeTxtMenu() || closeChkMenu() || closeImgMenu())) return;   // 커서 메뉴(문자박스·체크리스트·사진)가 열려 있으면 먼저 닫기
       if (e.key === 'Escape' && barsCollapsed()) { setBarsCollapsed(false); return; }
       var k = e.key.toLowerCase();
       if (k === 'v') setTool('select');
