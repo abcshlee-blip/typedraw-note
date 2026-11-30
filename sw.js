@@ -1,12 +1,13 @@
 /* TypeDraw 노트 — 오프라인 우선 Service Worker */
-/* v27(2026-11-30): 체크리스트도 오른쪽 아래 동그라미를 당기면 크기가 바뀐다(문자박스와 같은 손잡이).
+/* v28(2026-11-30): 문자열입력 박스도 오른쪽 아래 동그라미를 당기면 가로·세로(밑으로)로 늘고 줄어든다.
+   문자박스 위에서 마우스 오른쪽 버튼을 누르면 커서 자리에 [삭제] 메뉴가 뜬다(되돌리기 가능).
    이 파일이 한 바이트라도 달라져야 설치해 둔 앱이 새 app.js·styles.css를 다시 받아 간다. */
-const CACHE = 'typedraw-note-v27';
+const CACHE = 'typedraw-note-v28';
 const CORE = [
   './',
   './index.html',
-  './styles.css?v=27',
-  './app.js?v=27',
+  './styles.css?v=28',
+  './app.js?v=28',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

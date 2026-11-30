@@ -580,6 +580,7 @@
 
   function closeNotebook() {
     closeChkMenu();
+    closeTxtMenu();
     closeImgMenu();
     flushSave();
     cancelFlip();
@@ -1000,6 +1001,8 @@
       txt.style.fontFamily = fontCss(obj.font);
       txt.style.fontSize = 'calc(var(--pscale) * ' + obj.size + 'px)';
       txt.style.color = obj.color;
+      /* 오른쪽 아래 동그라미로 아래까지 늘려 둔 높이(v28) — 다시 그릴 때도 그대로 */
+      if (obj.h > 0) txt.style.minHeight = 'calc(var(--pscale) * ' + obj.h + 'px)';
       txt.addEventListener('input', function () { obj.text = txt.innerText; markDirty(); });
       txt.addEventListener('focus', function () {
         if (!txt.dataset.snap) { pushUndo(page); txt.dataset.snap = '1'; }
@@ -1015,8 +1018,10 @@
       wrap.appendChild(buildHandleBar(obj, page, pageEl));
       wrap.appendChild(txt);
       var sh = el('div', 'size-handle');
+      sh.title = '크기 조절';
+      sh.setAttribute('aria-label', '크기 조절');
       wrap.appendChild(sh);
-      bindSizeHandle(pageEl, page, obj, wrap, sh);
+      bindTextSizeHandle(pageEl, page, obj, wrap, txt, sh);
 
       /* 문자박스도 마우스로 잡아 옮기기 (v18)
          · 편집(포커스) 중이 아닐 때: 마우스 왼쪽 버튼으로 눌러 4px 넘게 끌면 사진처럼 옮겨지고,
@@ -1461,6 +1466,67 @@
     capEl.addEventListener('lostpointercapture', finish);
   }
 
+  /* 문자열입력 박스 크기 조절(v28)
+     체크리스트(v27)와 같은 오른쪽 아래 동그라미 하나로 가로(w)·세로(h)를 함께 늘리고 줄인다.
+     · 대각선으로 당기면 너비와 높이가 동시에 바뀐다.
+     · 높이는 min-height 방식 — 글이 들어 있는 자연 높이가 바닥이라 아무리 줄여도 글자가 잘리지 않는다.
+     · 세로로 당긴 때만 obj.h를 남겨, 가로로만 늘렸을 때 높이가 굳어 버리지 않게 한다.
+     · 실제로 움직이기 시작할 때 한 번만 pushUndo하고, 손을 떼면 markDirty로 저장 — ↶로 되돌아간다. */
+  function bindTextSizeHandle(pageEl, page, obj, wrapEl, txtEl, handle) {
+    var TEXT_MIN_W = 80;   // 기존 문자박스 최소 너비와 같게
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;   // 오른쪽·가운데 버튼은 그대로
+      e.preventDefault(); e.stopPropagation();
+      var r = pageEl.getBoundingClientRect();
+      var unitX = PW / r.width, unitY = PH / r.height;
+      var sx = e.clientX, sy = e.clientY;
+      var ow = obj.w, oh = obj.h > 0 ? obj.h : 0;
+      var started = false;
+      setActivePage(pageEl); selectObject(pageEl, wrapEl);
+      try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+
+      /* 지금 글이 차지하는 높이(쪽 좌표) — min-height를 잠시 빼고 내용만의 높이를 잰다 */
+      function naturalH() {
+        var prev = txtEl.style.minHeight;
+        txtEl.style.minHeight = '';
+        var hr = txtEl.getBoundingClientRect().height;
+        txtEl.style.minHeight = prev;
+        return Math.max(1, hr * unitY);
+      }
+      if (!oh) oh = naturalH();
+      var floorH = naturalH();          // 글자가 잘리지 않는 바닥 높이
+
+      function move(ev) {
+        if (ev.pointerId !== e.pointerId) return;
+        var dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (!started) {
+          if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;   // 아직 누른 채 머무름
+          started = true;
+          pushUndo(page);                                     // 끌기 전 크기로 되돌리기
+        }
+        obj.w = clamp(ow + dx * unitX, TEXT_MIN_W, PW - obj.x);
+        /* 세로로 당긴 때만 높이를 남긴다 */
+        if (dy > 2 || dy < -2 || obj.h > 0) {
+          obj.h = clamp(oh + dy * unitY, floorH, PH - obj.y);
+          txtEl.style.minHeight = 'calc(var(--pscale) * ' + obj.h + 'px)';
+        }
+        wrapEl.style.width = (obj.w / PW * 100) + '%';
+        if (ev.cancelable) ev.preventDefault();
+      }
+      function up(ev) {
+        if (ev && ev.pointerId != null && ev.pointerId !== e.pointerId) return;
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+        if (started) markDirty();                            // 자동 저장
+      }
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+  }
+
   function bindSizeHandle(pageEl, page, obj, wrapEl, handle) {
     handle.addEventListener('pointerdown', function (e) {
       e.preventDefault(); e.stopPropagation();
@@ -1739,6 +1805,7 @@
   /* ─────────── 툴바 ─────────── */
   function setTool(tool, silent) {
     closeChkMenu();
+    closeTxtMenu();
     closeImgMenu();
     if (tool !== state.tool) closeStylePopover();
     state.tool = tool;
@@ -2085,6 +2152,7 @@
     opts = opts || {};
     if (!state.nb) return;
     closeChkMenu();
+    closeTxtMenu();
     closeImgMenu();
     if (state.flipping) cancelFlip();   // 목차처럼 도중에 다른 쪽을 고르면 넘기기를 정리하고 바로 이동한다
     var total = state.nb.pages.length;
@@ -3121,6 +3189,81 @@
     openChkMenu(page, obj, e.clientX, e.clientY);
   }
 
+  /* ─────────── 문자열입력 박스 오른쪽 클릭 메뉴 (v28) ───────────
+     문자박스 위에서 마우스 오른쪽 버튼을 누르면 브라우저 기본 메뉴를 막고
+     커서 자리에 [삭제] 버튼을 띄운다 — 도구(선택·타이핑·펜·형광펜·지우개)와 상관없이 된다.
+       · 왼쪽 클릭·상단 검은 바는 예전 그대로다.
+       · 바깥 누름·Esc·휠로 넘김·도구 바꿈·쪽 넘김·뒤로가기(closeTopOverlay)에서 닫힌다.
+       · 삭제는 pushUndo로 한 칸 기록한 뒤 지우므로 ↶ 되돌리기로 그대로 살아난다. */
+  var txtMenuTarget = null;        // { page, obj } — 메뉴를 연 문자박스
+
+  function txtMenuOpen() {
+    var m = $('#txtMenu');
+    return !!(m && !m.hidden);
+  }
+
+  function closeTxtMenu() {
+    var m = $('#txtMenu');
+    if (!m || m.hidden) { txtMenuTarget = null; return false; }
+    m.hidden = true;
+    txtMenuTarget = null;
+    return true;
+  }
+
+  function openTxtMenu(page, obj, x, y) {
+    var m = $('#txtMenu');
+    if (!m) return;
+    hidePopovers();
+    txtMenuTarget = { page: page, obj: obj };
+    m.style.left = '0px';
+    m.style.top = '0px';
+    m.hidden = false;
+    var mw = m.offsetWidth || 128, mh = m.offsetHeight || 44;
+    var left = clamp(x - 6, 8, Math.max(8, window.innerWidth - mw - 8));
+    var top = y + 6;
+    if (top + mh > window.innerHeight - 8) top = y - mh - 6;      // 아래가 모자라면 커서 위로
+    top = clamp(top, 8, Math.max(8, window.innerHeight - mh - 8));
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+  }
+
+  function deleteTextObj(t) {
+    var page = t.page, obj = t.obj;
+    var i = page.objects.indexOf(obj);
+    if (i < 0) { toast('이미 지워진 문자열입력 상자예요'); return; }
+    pushUndo(page);                       // ↶ 되돌리기 한 칸
+    page.objects.splice(i, 1);
+    if (state.selected && state.selected.objId === obj.id) { state.selected = null; }
+    var pageEl = $('#spread .page[data-page-id="' + page.id + '"]');
+    if (pageEl) { renderObjects(pageEl, page); syncHint(page); }
+    markDirty();
+    updateUndoButtons();
+    renderOptions();
+    toast('문자열입력 상자를 삭제했어요 — ↶ 되돌리기로 살릴 수 있어요');
+  }
+
+  function onTextContextMenu(e) {
+    var el = e.target && e.target.closest ? e.target.closest('.obj-text') : null;
+    if (!el) return;
+    var wrapEl = el.closest('.obj');
+    if (!wrapEl || !wrapEl.classList.contains('obj-text')) return;
+    e.preventDefault();                 // 브라우저 기본 메뉴는 띄우지 않는다
+    e.stopPropagation();
+    if (lastPointerType !== 'mouse' || Date.now() - lastPointerAt > 1500) return;   // 손가락 길게 누름·키보드 메뉴는 막기만
+    var pageEl = wrapEl.closest('.page');
+    if (!pageEl) return;
+    var page = pageById(pageEl.dataset.pageId);
+    if (!page) return;
+    var obj = null;
+    for (var i = 0; i < (page.objects || []).length; i++) {
+      if (page.objects[i].id === wrapEl.dataset.objId) { obj = page.objects[i]; break; }
+    }
+    if (!obj) return;
+    setActivePage(pageEl);
+    selectObject(pageEl, wrapEl);       // 오른쪽 클릭한 문자박스를 골라 둔다
+    openTxtMenu(page, obj, e.clientX, e.clientY);
+  }
+
   function onImageContextMenu(e) {
     var imgEl = e.target && e.target.closest ? e.target.closest('.obj-image') : null;
     if (!imgEl) return;
@@ -3368,7 +3511,7 @@
   function onStageWheel(e) {
     if ($('#noteView').hidden) return;               // 책장 화면
     if (e.ctrlKey || e.metaKey) return;              // 확대/축소
-    if (closeChkMenu() || closeImgMenu()) { if (e.cancelable) e.preventDefault(); return; }   // 커서 메뉴가 열려 있으면 먼저 닫는다
+    if (closeTxtMenu() || closeChkMenu() || closeImgMenu()) { if (e.cancelable) e.preventDefault(); return; }   // 커서 메뉴가 열려 있으면 먼저 닫는다
     if (overlayOpen()) return;                       // 창·서랍·팝오버의 스크롤을 방해하지 않는다
     if (scrollsInside(e.target)) return;
 
@@ -3607,6 +3750,7 @@
       if (activePromptCancel) { activePromptCancel(); return true; }
     }
     if (closeChkMenu()) return true;
+    if (closeTxtMenu()) return true;
     if (closeImgMenu()) return true;
     if (!$('#searchModal').hidden) { closeSearch(); return true; }
     if (!$('#settingsSheet').hidden) { closeSettings(); return true; }
@@ -3896,6 +4040,7 @@
     }, true);
     spread.addEventListener('contextmenu', onImageContextMenu);
     spread.addEventListener('contextmenu', onChecklistContextMenu);
+    spread.addEventListener('contextmenu', onTextContextMenu);
     $('#chkMenu').addEventListener('click', function (e) {
       var b = e.target.closest('[data-chk]');
       if (!b) return;
@@ -3903,6 +4048,14 @@
       closeChkMenu();
       if (!t) return;
       if (b.dataset.chk === 'delete') deleteChecklistObj(t);
+    });
+    $('#txtMenu').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-txt]');
+      if (!b) return;
+      var t = txtMenuTarget;
+      closeTxtMenu();
+      if (!t) return;
+      if (b.dataset.txt === 'delete') deleteTextObj(t);
     });
     $('#imgMenu').addEventListener('click', function (e) {
       var b = e.target.closest('[data-img]');
@@ -3918,10 +4071,11 @@
     });
     // 바깥을 누르면 닫힌다(메뉴 안을 누를 때는 그대로 둔다)
     document.addEventListener('pointerdown', function (e) {
-      if (!imgMenuOpen() && !chkMenuOpen()) return;
-      if (e.target.closest && (e.target.closest('#imgMenu') || e.target.closest('#chkMenu'))) return;
+      if (!imgMenuOpen() && !chkMenuOpen() && !txtMenuOpen()) return;
+      if (e.target.closest && (e.target.closest('#imgMenu') || e.target.closest('#chkMenu') || e.target.closest('#txtMenu'))) return;
       closeImgMenu();
       closeChkMenu();
+      closeTxtMenu();
     }, true);
 
     // 키보드
@@ -3935,7 +4089,7 @@
         return;
       }
       if (typing || $('#noteView').hidden) return;
-      if (e.key === 'Escape' && (closeChkMenu() || closeImgMenu())) return;   // 커서 메뉴(체크리스트·사진)가 열려 있으면 먼저 닫기
+      if (e.key === 'Escape' && (closeTxtMenu() || closeChkMenu() || closeImgMenu())) return;   // 커서 메뉴(문자박스·체크리스트·사진)가 열려 있으면 먼저 닫기
       if (e.key === 'Escape' && barsCollapsed()) { setBarsCollapsed(false); return; }
       var k = e.key.toLowerCase();
       if (k === 'v') setTool('select');
@@ -3950,6 +4104,7 @@
     // 리사이즈
     window.addEventListener('resize', debounce(function () {
       closeChkMenu();   // 커서 자리에 떠 있던 메뉴는 위치가 어긋나므로 닫는다
+      closeTxtMenu();
       closeImgMenu();
       if ($('#noteView').hidden) return;
       var wasSpread = state.spread;
@@ -3987,7 +4142,7 @@
   }
 
   /* ─────────── 서비스 워커 · 새 버전 ─────────── */
-  var APP_VERSION = '27';
+  var APP_VERSION = '28';
   var UPDATE_KEY = 'typedraw-updated-';
 
   // 필기 중인가(새 버전으로 새로고침하면 안 되는 순간)

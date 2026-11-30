@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Nanum+Myeongjo:wght@400;700&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&family=Gowun+Dodum&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="styles.css?v=27" />
+<link rel="stylesheet" href="styles.css?v=28" />
 </head>
 <body>
 
@@ -216,6 +216,13 @@
   </button>
 </div>
 
+<!-- 문자열입력 박스 오른쪽 클릭 메뉴 (v28) — 문자박스 위에서 오른쪽 버튼을 누르면 커서 자리에 뜨는 [삭제] 버튼 -->
+<div id="txtMenu" class="popover chk-menu" role="menu" aria-label="문자열입력 메뉴" hidden>
+  <button type="button" data-txt="delete" class="danger" role="menuitem">
+    <svg class="ico"><use href="#i-trash"/></svg>삭제
+  </button>
+</div>
+
 <!-- 노트 설정 시트 -->
 <div id="settingsSheet" class="sheet" hidden>
   <div class="sheet-head">
@@ -336,6 +343,6 @@
 
 <div id="printArea"></div>
 
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>
