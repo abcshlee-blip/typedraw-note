@@ -1187,7 +1187,7 @@
       var chkSh = el('div', 'size-handle');
       chkSh.title = '크기 조절';
       chkSh.setAttribute('aria-label', '크기 조절');
-      wrap.appendChild(chkSh);
+      box.appendChild(chkSh);   // 상자 모서리에 딱 붙어 문자박스 동그라미와 같은 자리
       bindCheckSizeHandle(pageEl, page, obj, wrap, box, chkSh);
     } else if (obj.type === 'image') {
       wrap.style.width = (obj.w / PW * 100) + '%';
@@ -1511,6 +1511,7 @@
         var padT = parseFloat(cs.paddingTop) || 0, padB = parseFloat(cs.paddingBottom) || 0;
         var top = Infinity, bottom = -Infinity;
         Array.prototype.forEach.call(boxEl.children, function (k) {
+          if (k.classList.contains('size-handle')) return;   // 동그라미는 내용 높이에 넣지 않는다
           var kr = k.getBoundingClientRect();
           if (!kr.height) return;
           if (kr.top < top) top = kr.top;
